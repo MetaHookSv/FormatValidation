@@ -61,5 +61,27 @@ class CMakeIntegrationTests(unittest.TestCase):
         self.assertEqual(0, checked.returncode, checked.stdout + checked.stderr)
 
 
+    def test_directories_keyword(self):
+        second = self.root / "second"
+        second.joinpath("src/source.cpp").write_text("int value() { return 1; }\n", encoding="utf-8")
+        second.joinpath("tools").mkdir()
+        tool = second.joinpath("tools/tool.cpp")
+        tool.write_text("int tool(){return 2;}\n", encoding="utf-8")
+        second.joinpath("CMakeLists.txt").write_text(
+            f'include("{TOOL_ROOT.as_posix()}/cmake/FormatValidation.cmake")\n'
+            'format_validation_add_component(Second "${CMAKE_CURRENT_SOURCE_DIR}" DIRECTORIES src tools)\n', encoding="utf-8",
+        )
+        configured = self.configure()
+        self.assertEqual(0, configured.returncode, configured.stdout + configured.stderr)
+        checked = self.target("Second-format-check")
+        self.assertNotEqual(0, checked.returncode)
+        self.assertIn("tools/tool.cpp", checked.stdout + checked.stderr)
+        fixed = self.target("Second-format")
+        self.assertEqual(0, fixed.returncode, fixed.stdout + fixed.stderr)
+        self.assertEqual("int tool() { return 2; }\n", tool.read_text(encoding="utf-8"))
+        rechecked = self.target("Second-format-check")
+        self.assertEqual(0, rechecked.returncode, rechecked.stdout + rechecked.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
