@@ -11,7 +11,7 @@ import difflib
 import fnmatch
 import importlib.util
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import re
 import shutil
 import subprocess
@@ -22,6 +22,7 @@ import tempfile
 TOOL_ROOT = Path(__file__).resolve().parent
 EXPECTED_VERSION = (TOOL_ROOT / "CLANG_FORMAT_VERSION").read_text(encoding="ascii").strip()
 EXTENSIONS = {".c", ".h", ".cpp", ".hpp", ".cc", ".hh", ".cxx", ".hxx", ".c++", ".h++", ".inl", ".ipp"}
+# Directories scanned unless --directories names others.
 SOURCE_DIRECTORIES = ("src", "include", "tests")
 BOM = b"\xef\xbb\xbf"
 
@@ -74,14 +75,27 @@ def is_excluded(relative, patterns):
     return False
 
 
-def list_files(root):
+def parse_directories(value):
+    """Comma-separated repository-relative directories, which must stay inside the repository."""
+    directories = tuple(part.strip().replace("\\", "/").rstrip("/") for part in value.split(",") if part.strip())
+    if not directories:
+        raise ValidationError("--directories names no directory")
+    for directory in directories:
+        parts = directory.split("/")
+        windows_path = PureWindowsPath(directory)
+        if directory.startswith("/") or windows_path.drive or windows_path.root or ".." in parts or not all(parts):
+            raise ValidationError(f"directory is not inside the repository: {directory}")
+    return directories
+
+
+def list_files(root, directories=SOURCE_DIRECTORIES):
     try:
         repository = subprocess.run(["git", "-C", str(root), "rev-parse", "--show-toplevel"],
                                     capture_output=True, check=True)
         if Path(os.fsdecode(repository.stdout.strip())).resolve() != root.resolve():
             raise ValidationError(f"not an initialized component repository: {root}")
         result = subprocess.run(
-            ["git", "-C", str(root), "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", *SOURCE_DIRECTORIES],
+            ["git", "-C", str(root), "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", *directories],
             capture_output=True, check=True,
         )
     except (OSError, subprocess.CalledProcessError) as error:
@@ -166,6 +180,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path.cwd(), help="component Git repository root")
     parser.add_argument("--clang-format-executable", help="override the formatter executable")
+    parser.add_argument("--directories", help="comma-separated repository-relative directories to scan (default: src,include,tests)")
     parser.add_argument("--fix", action="store_true", help="write formatted sources instead of checking")
     parser.add_argument("-j", "--jobs", type=int, default=min(os.cpu_count() or 1, 8), help="parallel formatter processes")
     args = parser.parse_args(argv)
@@ -174,7 +189,8 @@ def main(argv=None):
     try:
         executable = find_formatter(args.clang_format_executable)
         root = args.root.resolve()
-        files = list_files(root)
+        directories = parse_directories(args.directories) if args.directories is not None else SOURCE_DIRECTORIES
+        files = list_files(root, directories)
     except (ValidationError, OSError, UnicodeError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2

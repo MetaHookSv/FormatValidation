@@ -24,7 +24,9 @@ with format differences, preserving UTF-8 BOMs and the predominant newline
 convention. Comparison ignores CRLF versus LF, not changes inside C++ strings.
 
 Only tracked and non-ignored untracked C/C++ files under `src/`, `include/`, and
-`tests/` are considered. Gitlinks and symbolic links are never traversed. The
+`tests/` are considered, unless `--directories` names other comma-separated
+repository-relative directories (for example `--directories src,include,tests,tools`).
+Absolute paths and `..` components are rejected. Gitlinks and symbolic links are never traversed. The
 component's `.clang-format-ignore` accepts repository-relative glob patterns,
 directory prefixes ending in `/`, blank lines, and `#` comments. It does not
 support negation patterns. An empty source selection is an error.
@@ -36,6 +38,12 @@ FetchContent commit, then include `cmake/FormatValidation.cmake` and call:
 
 ```cmake
 format_validation_add_component(ComponentName "${CMAKE_CURRENT_SOURCE_DIR}")
+```
+
+To scan other directories, list them after `DIRECTORIES`:
+
+```cmake
+format_validation_add_component(ComponentName "${CMAKE_CURRENT_SOURCE_DIR}" DIRECTORIES src include tests tools)
 ```
 
 The module creates `ComponentName-format-check` and `ComponentName-format`.
@@ -54,7 +62,8 @@ cmake --build build/format --target format
 
 Explicit relative source paths are resolved against the consumer repository
 root. External source trees are read-only. Consumers pin complete commits;
-`v1.0.0` retains the initial release and must not be moved.
+`v1.0.0` retains the initial release and `v1.1.0` adds `--directories` and
+`DIRECTORIES`; released tags must not be moved.
 
 ## Verification
 

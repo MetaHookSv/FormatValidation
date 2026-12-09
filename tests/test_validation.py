@@ -142,5 +142,32 @@ class ValidationTests(unittest.TestCase):
             validation.list_files(self.root)
 
 
+    def test_directories_select_the_scanned_roots(self):
+        self.source("src/formatted.cpp", b"int value() { return 1; }\n")
+        tool = self.source("tools/tool.cpp", b"int tool(){return 2;}\n")
+        original = tool.read_bytes()
+        default = self.run_validator()
+        self.assertEqual(0, default.returncode, default.stdout + default.stderr)
+        self.assertIn("1 files", default.stdout)
+        selected = self.run_validator("--directories", "src,tools/")
+        self.assertEqual(1, selected.returncode, selected.stderr)
+        self.assertIn("tools/tool.cpp (original)", selected.stdout)
+        self.assertEqual(original, tool.read_bytes())
+        self.assertEqual(0, self.run_validator("--directories", "src, tools", "--fix").returncode)
+        self.assertNotEqual(original, tool.read_bytes())
+        self.assertEqual(0, self.run_validator("--directories", "src,tools").returncode)
+
+    def test_directories_must_stay_inside_the_repository(self):
+        self.source("src/formatted.cpp", b"int value() { return 1; }\n")
+        for directories in ("../outside", "src/../..", "/absolute", "C:/drive", "\\\\server\\share", "src//nested"):
+            with self.subTest(directories=directories):
+                result = self.run_validator("--directories", directories)
+                self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+                self.assertIn("is not inside the repository", result.stderr)
+        empty = self.run_validator("--directories", ",")
+        self.assertEqual(2, empty.returncode, empty.stdout + empty.stderr)
+        self.assertIn("names no directory", empty.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
